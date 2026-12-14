@@ -24,3 +24,10 @@ Exports include relative paths and hashes. Keep them private. Snapshots are unsi
 ## Verification
 
 From this folder run `py -m http.server 8000 --bind 127.0.0.1` and open http://127.0.0.1:8000/tests.html in Chrome or Edge to run the built-in checks. For a manual check, compare a folder with itself, then edit a text file and repeat. Expect a single Changed result. Use fictional examples for demonstrations.
+
+## Author
+
+**Pawan Kr. Pandit**  
+Computer Science Student, Kalinga University, Raipur
+
+[GitHub](https://github.com/pawan-kr-pandit) · [LinkedIn](https://www.linkedin.com/in/pawan-kumar-pandit-651954302/)
