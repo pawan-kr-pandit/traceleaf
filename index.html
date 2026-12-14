@@ -1,0 +1,97 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>Traceleaf • File integrity checker</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1060px;padding:3vw 5%;font:16px/1.55 system-ui;background:#101918;color:#edf6ef}header,nav,.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #38514a;padding:16px 0;font-weight:bold;font-size:21px}small,footer{font:13px monospace;color:#a9c9be}h1{font-size:clamp(34px,6vw,64px);line-height:1.05;letter-spacing:-.055em;margin:46px 0 16px}p{color:#bcd2c9;max-width:670px}button,select{cursor:pointer;background:#223733;color:white;border:1px solid #48635c;border-radius:8px;padding:12px;font:600 14px system-ui}button:hover,select:hover{border-color:#c6fc80}button:disabled{opacity:.46;cursor:default}.lime{background:#c6fc80;color:#10201a}section{padding:22px;background:#192825;border:1px solid #314842;border-radius:16px;margin:24px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.grid>div{padding:18px;border:1px dashed #557369;border-radius:10px}h2{font-size:18px;margin:0 0 10px}b,summary{color:#c6fc80}summary{cursor:pointer;overflow-wrap:anywhere}article{border-top:1px solid #38514a;padding:12px 0}code{display:block;overflow-wrap:anywhere;color:#bfd3ce}#msg{color:#c6fc80}footer{line-height:1.6;margin-bottom:32px}input{display:none}#counts{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}span{padding:5px 10px;border-radius:5px;background:#2e4540;font-size:14px}summary[data-state=Changed],summary[data-state=Removed]{color:#ffba90}@media(max-width:660px){.grid{grid-template-columns:1fr}section{padding:14px}}
+</style>
+<header><div><b>◈</b> Traceleaf</div><small>LOCAL ONLY / SHA-256</small></header>
+<h1>What changed<br>in your folder?</h1><p>Save a snapshot of a trusted folder. Later, compare it with a fresh copy to find added, removed or edited files. Your files stay on this device.</p>
+<nav><button id="demo" class="lime">Try sample comparison →</button><button id="reset">Clear session</button></nav>
+<section><div class="grid"><div><h2><b>01</b> &nbsp; Trusted snapshot</h2><button id="pick">Choose folder</button> <button id="load">Import JSON</button><input type="file" webkitdirectory multiple id="base"><input type="file" accept=".json" id="manifest"><p id="label">No snapshot loaded</p><button id="save" disabled>Download snapshot</button></div>
+<div><h2><b>02</b> &nbsp; Current folder</h2><button id="compare" disabled>Choose folder to compare</button><input type="file" webkitdirectory multiple id="current"><p>Choose the same folder level. The root folder name is ignored.</p></div></div><div id="msg" role="status">Ready. Start with a small, non-empty folder.</div></section>
+<div class="bar"><h2>Comparison results</h2><select id="filter" aria-label="Filter results"><option>All files</option><option>Changed</option><option>Added</option><option>Removed</option><option>Unchanged</option></select><button id="report" disabled>Export report</button></div><div id="counts"></div><div id="results">Run a comparison to see file details.</div>
+<footer>Traceleaf by Pawan Kr. Pandit · Manual checks only. Keep your trusted snapshot separate. Exports contain file paths and hashes. A match cannot prove that a file is safe.</footer>
+<script>
+'use strict'
+const el=id=>document.getElementById(id),states=['Changed','Added','Removed','Unchanged']
+let trusted=null,rows=null,busy=false
+function controls(){
+ for(const id of ['pick','load','reset','demo','save','compare','report'])el(id).disabled=busy||(['save','compare'].includes(id)&&!trusted)||(id==='report'&&!rows)
+}
+async function hash(file){
+ if(!globalThis.crypto?.subtle)throw Error('Open in a current browser on localhost or HTTPS.')
+ const data=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
+ return Array.from(new Uint8Array(data),b=>b.toString(16).padStart(2,'0')).join('')
+}
+async function scan(files){
+ if(!files.length||files.length>5000)throw Error('Choose 1 to 5,000 files.')
+ let m=new Map()
+ for(const f of files){
+  const path=f.webkitRelativePath?.split('/').slice(1).join('/')||f.name
+  if(!path||path.length>1024||m.has(path)||f.size>67108864)throw Error('Duplicate or invalid path, or a file exceeds 64 MiB. Scan stopped.')
+  el('msg').textContent='Hashing '+(m.size+1)+' of '+files.length
+  m.set(path,await hash(f))
+ }
+ return m
+}
+function parse(s){
+ let x=JSON.parse(s)
+ if(x.format!=='traceleaf-1'||!Array.isArray(x.files)||!x.files.length||x.files.length>5000)throw Error('Invalid snapshot format.')
+ let m=new Map()
+ for(const entry of x.files){
+ if(!Array.isArray(entry)||entry.length!==2)throw Error('Invalid entry.')
+ let [p,h]=entry
+ if(typeof p!=='string'||!p||p.length>1024||m.has(p)||typeof h!=='string'||!/^[a-f0-9]{64}$/.test(h))throw Error('Invalid path, duplicate or malformed hash.')
+ m.set(p,h)
+ }
+ return m
+}
+function diff(a,b){
+ return [...new Set([...a.keys(),...b.keys()])].sort().map(path=>({path,state:!a.has(path)?'Added':!b.has(path)?'Removed':a.get(path)===b.get(path)?'Unchanged':'Changed',before:a.get(path)??null,after:b.get(path)??null}))
+}
+function render(){
+ let box=el('results'),counts=el('counts')
+ box.replaceChildren();counts.replaceChildren()
+ if(!rows){box.textContent='Run a comparison to see file details.';return}
+ for(let state of states){let tag=document.createElement('span');tag.textContent=state+' '+rows.filter(x=>x.state===state).length;counts.append(tag)}
+ for(let r of rows){
+ if(el('filter').selectedIndex&&r.state!==el('filter').value)continue
+ let a=document.createElement('article'),d=document.createElement('details'),s=document.createElement('summary')
+ s.textContent=r.state+' · '+r.path;s.dataset.state=r.state;d.append(s)
+ for(let k of ['before','after']){let c=document.createElement('code');c.textContent=k+'  '+(r[k]||'absent');d.append(c)}
+ a.append(d);box.append(a)
+ }
+ if(!box.childElementCount)box.textContent='No matching files.'
+}
+function baseline(m,name){
+ trusted=m;el('label').textContent=m?name+' · '+m.size+' files':'No snapshot loaded'
+}
+async function run(fn){
+ if(busy)return
+ busy=true;rows=null;el('filter').selectedIndex=0;render();controls()
+ try{el('msg').textContent=await fn();render()}catch(e){el('msg').textContent='Stopped. '+e.message}
+ finally{busy=false;controls()}
+}
+function download(name,data){
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+for(const [button,input] of [['pick','base'],['load','manifest'],['compare','current']]){
+ el(button).onclick=()=>el(input).click()
+ el(input).onchange=()=>{let files=Array.from(el(input).files);el(input).value='';if(!files.length)return
+ run(async()=>{
+ if(input==='current'){rows=diff(trusted,await scan(files));return 'Comparison complete. Expand a file to inspect both hashes.'}
+ baseline(null)
+ if(input==='manifest'&&files[0].size>33554432)throw Error('Snapshot too large.')
+ baseline(input==='base'?await scan(files):parse(await files[0].text()),input==='base'?'Local snapshot':'Imported snapshot')
+ return 'Snapshot ready. Save it outside the folder being checked.'
+ })}
+}
+el('demo').onclick=()=>run(async()=>{
+ let set=(v,n)=>[new File([v],'notes.txt'),new File(['stable'],'index.html'),new File(['example'],n)]
+ baseline(await scan(set('draft','old.csv')),'Sample snapshot')
+ rows=diff(trusted,await scan(set('final','new.csv')))
+ return 'Sample data only. Expand a file to compare its SHA-256 hashes.'
+})
+el('reset').onclick=()=>run(async()=>{baseline(null);return 'Session cleared.'})
+el('save').onclick=()=>download('traceleaf-snapshot',{format:'traceleaf-1',files:[...trusted]})
+el('report').onclick=()=>download('traceleaf-report',{algorithm:'SHA-256',files:rows})
+el('filter').onchange=render
+</script></html>

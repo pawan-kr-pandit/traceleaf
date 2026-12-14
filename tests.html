@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Traceleaf checks</title><style>body{font:18px system-ui;margin:5%}</style><h1>Traceleaf checks</h1><p>Run from localhost if the browser isolates local files.</p><pre id="out"></pre><iframe hidden src="index.html"></iframe><script>
+document.querySelector('iframe').onload=async()=>{
+ const w=document.querySelector('iframe').contentWindow,o=document.getElementById('out')
+ try{
+ function test(ok,name){if(!ok)throw Error(name);o.textContent+='PASS '+name+'\n'}
+ test(await w.hash(new Blob(['abc']))==='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad','SHA-256 known vector')
+ const a=new Map([['a','1'],['b','2'],['c','3']]),b=new Map([['a','1'],['b','4'],['d','5']])
+ test(w.diff(a,b).map(x=>x.state).join()==='Unchanged,Changed,Removed,Added','All comparison states')
+ const pair=['file','0'.repeat(64)],snap=files=>JSON.stringify({format:'traceleaf-1',files})
+ test(w.parse(snap([pair])).size===1,'Snapshot import')
+ for(const [items,name] of [[[pair,pair],'Duplicate paths'],[[['f','bad']],'Malformed hash'],[[],'Empty snapshot']]){
+ let rejected=false;try{w.parse(snap(items))}catch{rejected=true}test(rejected,name)
+ }
+ }catch(e){o.textContent+='ERROR '+e.message}
+}
+</script>
